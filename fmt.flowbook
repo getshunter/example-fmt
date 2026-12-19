@@ -157,6 +157,7 @@ flows:
       environment:
         TZ: Europe/Kyiv
         CTEST_OUTPUT_ON_FAILURE: '1'
+        GTEST_DEATH_TEST_USE_FORK: '1'
       artifacts:
       - path: ${FlowbookDir}/.shunter/junit/ctest.xml
         type: junit
