@@ -75,10 +75,11 @@ jobs:
       - name: Run fmt Flowbook
         uses: getshunter/shunter-action@v1
         with:
-          version: '0.9.0.1461'
+          version: '0.9.0.1466'
           file: fmt.flowbook
           flow: main
           artifact-name: fmt-${{ matrix.slug }}.html
+          test-report-name: ${{ matrix.label }} — Tests
           variables: |
             BuildType=${{ matrix.build_type }}
             CxxStandard=${{ matrix.cxx_standard }}
