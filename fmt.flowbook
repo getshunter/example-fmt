@@ -1,0 +1,203 @@
+variables:
+- group: Build
+  values:
+  - name: BuildType
+    value: Release
+  - name: CxxStandard
+    value: '20'
+  - name: BuildShared
+    value: 'OFF'
+  - name: Sanitizers
+    value: 'false'
+  - name: Generator
+    value: Ninja
+  - name: BuildDir
+    value: build
+  - name: InstallDir
+    value: install
+  - name: CMake
+    value: $settings{tools.cmake:-cmake}
+  - name: CTest
+    value: $settings{tools.ctest:-ctest}
+flows:
+- id: main
+  name: Build, test, and install fmt
+  description: Configure, build, test, and verify the installed fmt CMake package on Windows or Linux.
+  working-directory: ${FlowbookDir}
+  tasks:
+  - id: label-configure
+    type: comment
+    name: Configure CMake build
+    properties:
+      comment: Configure CMake build
+  - id: run-configure
+    type: run-flow
+    properties:
+      flow: configure
+  - id: spacer-before-build
+    type: comment
+    properties:
+      comment: ''
+  - id: label-build
+    type: comment
+    name: Build library and tests
+    properties:
+      comment: Build library and tests
+  - id: run-build
+    type: run-flow
+    properties:
+      flow: build
+  - id: spacer-before-test
+    type: comment
+    properties:
+      comment: ''
+  - id: label-test
+    type: comment
+    name: Run unit test suite
+    properties:
+      comment: Run unit test suite
+  - id: run-test
+    type: run-flow
+    properties:
+      flow: test
+  - id: spacer-before-install
+    type: comment
+    properties:
+      comment: ''
+  - id: label-install
+    type: comment
+    name: Install and verify CMake consumer package
+    properties:
+      comment: Install and verify CMake consumer package
+  - id: run-install
+    type: run-flow
+    properties:
+      flow: install
+- id: configure
+  name: Configure CMake
+  description: Prepare report output directory and configure fmt with optional sanitizers.
+  working-directory: ${FlowbookDir}
+  tasks:
+  - id: label-create-junit-dir
+    type: comment
+    name: Ensure JUnit output directory exists
+    properties:
+      comment: Ensure JUnit output directory exists
+  - id: create-junit-dir
+    type: create-directory
+    properties:
+      directory: ${FlowbookDir}/.shunter/junit
+  - id: spacer-before-configure-branch
+    type: comment
+    properties:
+      comment: ''
+  - id: label-configure-branch
+    type: comment
+    name: Configure CMake with or without sanitizers
+    properties:
+      comment: Configure CMake with or without sanitizers
+      description: Enables AddressSanitizer and UndefinedBehaviorSanitizer when Sanitizers is true.
+  - id: if-sanitizers
+    type: if
+    properties:
+      mode: Compare
+      left: ${Sanitizers}
+      operator: IsTrue
+    children:
+    - id: label-configure-sanitizers
+      type: comment
+      name: Configure CMake with ASan and UBSan
+      properties:
+        comment: Configure CMake with ASan and UBSan
+    - id: configure-sanitizers
+      type: run-command
+      properties:
+        command: ${CMake} -G "${Generator}" -S . -B "${BuildDir}" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} -DBUILD_SHARED_LIBS=${BuildShared} -DFMT_PEDANTIC=ON -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+  - id: else-standard
+    type: else
+    children:
+    - id: label-configure-standard
+      type: comment
+      name: Configure standard CMake build
+      properties:
+        comment: Configure standard CMake build
+    - id: configure-standard
+      type: run-command
+      properties:
+        command: ${CMake} -G "${Generator}" -S . -B "${BuildDir}" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} -DBUILD_SHARED_LIBS=${BuildShared} -DFMT_PEDANTIC=ON
+- id: build
+  name: Build library and tests
+  description: Compile fmt and all GoogleTest targets in parallel.
+  working-directory: ${FlowbookDir}
+  tasks:
+  - id: label-compile
+    type: comment
+    name: Compile fmt and unit tests
+    properties:
+      comment: Compile fmt and unit tests
+  - id: compile
+    type: run-command
+    properties:
+      command: ${CMake} --build "${BuildDir}" --config ${BuildType} --parallel
+- id: test
+  name: Run CTest suite
+  description: Run CTest in a non-UTC timezone (matching upstream chrono-test coverage) and attach JUnit XML results.
+  working-directory: ${FlowbookDir}
+  tasks:
+  - id: label-ctest
+    type: comment
+    name: Run CTest and export JUnit results
+    properties:
+      comment: Run CTest and export JUnit results
+      description: Adds --output-junit so Shunter's HTML report populates the Test Results tab. Sets TZ=Europe/Kyiv to match upstream Linux CI.
+  - id: run-ctest
+    type: run-command
+    properties:
+      command: ${CTest} --test-dir "${BuildDir}" -C ${BuildType} --output-on-failure --parallel --output-junit "${FlowbookDir}/.shunter/junit/ctest.xml"
+      environment:
+        TZ: Europe/Kyiv
+        CTEST_OUTPUT_ON_FAILURE: '1'
+      artifacts:
+      - path: ${FlowbookDir}/.shunter/junit/ctest.xml
+        type: junit
+        name: fmt CTest suite
+- id: install
+  name: Install and verify consumer package
+  description: Install fmt to a staging prefix and build fmt's find_package consumer test against it.
+  working-directory: ${FlowbookDir}
+  tasks:
+  - id: label-cmake-install
+    type: comment
+    name: Install fmt into staging prefix
+    properties:
+      comment: Install fmt into staging prefix
+  - id: cmake-install
+    type: run-command
+    properties:
+      command: ${CMake} --install "${BuildDir}" --config ${BuildType} --prefix "${InstallDir}"
+  - id: spacer-before-consumer-configure
+    type: comment
+    properties:
+      comment: ''
+  - id: label-consumer-configure
+    type: comment
+    name: Configure find_package consumer test
+    properties:
+      comment: Configure find_package consumer test
+  - id: consumer-configure
+    type: run-command
+    properties:
+      command: ${CMake} -G "${Generator}" -S test/find-package-test -B "${BuildDir}-consumer" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} "-DCMAKE_PREFIX_PATH=${FlowbookDir}/${InstallDir}"
+  - id: spacer-before-consumer-build
+    type: comment
+    properties:
+      comment: ''
+  - id: label-consumer-build
+    type: comment
+    name: Build find_package consumer targets
+    properties:
+      comment: Build find_package consumer targets
+  - id: consumer-build
+    type: run-command
+    properties:
+      command: ${CMake} --build "${BuildDir}-consumer" --config ${BuildType} --parallel

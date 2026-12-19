@@ -1,3 +1,9 @@
+> **Shunter CI Showcase Fork** — This is a fork of [`fmtlib/fmt`](https://github.com/fmtlib/fmt) running its Windows and Linux CMake/CTest build through a single [`fmt.flowbook`](fmt.flowbook) with [Shunter](https://getshunter.github.io/). See [`SHUNTER.md`](SHUNTER.md) for the Before/After comparison and how to step through this CI build locally.
+>
+> [![Shunter CI](https://github.com/getshunter/example-fmt/actions/workflows/shunter-ci.yml/badge.svg)](https://github.com/getshunter/example-fmt/actions/workflows/shunter-ci.yml)
+
+---
+
 <img src="https://user-images.githubusercontent.com/576385/156254208-f5b743a9-88cf-439d-b0c0-923d53e8d551.png" alt="{fmt}" width="25%"/>
 
 [![image](https://github.com/fmtlib/fmt/actions/workflows/linux.yml/badge.svg?branch=master)](

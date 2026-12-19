@@ -1,0 +1,79 @@
+name: Shunter CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux GCC C++23 Release (Shared)
+            os: ubuntu-24.04
+            build_type: Release
+            cxx_standard: '23'
+            build_shared: 'ON'
+            sanitizers: 'false'
+          - label: Linux GCC C++20 Debug (ASan + UBSan)
+            os: ubuntu-24.04
+            build_type: Debug
+            cxx_standard: '20'
+            build_shared: 'OFF'
+            sanitizers: 'true'
+          - label: Windows MSVC C++20 Release (Static)
+            os: windows-2022
+            build_type: Release
+            cxx_standard: '20'
+            build_shared: 'OFF'
+            sanitizers: 'false'
+          - label: Windows MSVC C++20 Debug (Shared)
+            os: windows-2022
+            build_type: Debug
+            cxx_standard: '20'
+            build_shared: 'ON'
+            sanitizers: 'false'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set non-UTC timezone on Windows (matches upstream chrono-test)
+        if: runner.os == 'Windows'
+        run: tzutil /s "FLE Standard Time"
+
+      - name: Install Ninja on Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+
+      - name: Select MSVC compiler on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-Content -Path $env:GITHUB_ENV -Value 'CC=cl'
+          Add-Content -Path $env:GITHUB_ENV -Value 'CXX=cl'
+
+      - uses: seanmiddleditch/gha-setup-ninja@v4
+        if: runner.os == 'Windows'
+
+      - name: Run fmt Flowbook
+        uses: getshunter/shunter-action@v1
+        with:
+          version: '0.9.0.1461'
+          file: fmt.flowbook
+          flow: main
+          variables: |
+            BuildType=${{ matrix.build_type }}
+            CxxStandard=${{ matrix.cxx_standard }}
+            BuildShared=${{ matrix.build_shared }}
+            Sanitizers=${{ matrix.sanitizers }}
