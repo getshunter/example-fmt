@@ -11,6 +11,10 @@ variables:
     value: 'false'
   - name: Generator
     value: Ninja
+  - name: GeneratorArgs
+    value: ''
+  - name: SanitizerArgs
+    value: ''
   - name: BuildDir
     value: build
   - name: InstallDir
@@ -22,7 +26,7 @@ variables:
 flows:
 - id: main
   name: Build, test, and install fmt
-  description: Configure, build, test, and verify the installed fmt CMake package on Windows or Linux.
+  description: Configure, build, test, and verify the installed fmt CMake package using Ninja (matching CI).
   working-directory: ${FlowbookDir}
   tasks:
   - id: label-configure
@@ -73,9 +77,193 @@ flows:
     type: run-flow
     properties:
       flow: install
+- id: dev-build
+  name: Local build (default CMake generator)
+  section: Local Development
+  description: Build, test, and verify fmt locally using CMake's default available generator (Visual Studio on Windows without vcvars64/Ninja, or Makefiles on Linux).
+  working-directory: ${FlowbookDir}
+  tasks:
+  - id: label-use-default-generator
+    type: comment
+    name: Use CMake's auto-detected default generator
+    properties:
+      comment: Use CMake's auto-detected default generator
+  - id: set-default-generator
+    type: set-variable
+    properties:
+      variable-name: Generator
+      variable-value: ''
+  - id: spacer-before-local-dirs
+    type: comment
+    properties:
+      comment: ''
+  - id: label-local-dirs
+    type: comment
+    name: Use separate local build and install folders
+    properties:
+      comment: Use separate local build and install folders
+  - id: set-local-build-dir
+    type: set-variable
+    properties:
+      variable-name: BuildDir
+      variable-value: build-local
+  - id: set-local-install-dir
+    type: set-variable
+    properties:
+      variable-name: InstallDir
+      variable-value: install-local
+  - id: spacer-before-run-main
+    type: comment
+    properties:
+      comment: ''
+  - id: label-run-main
+    type: comment
+    name: Run standard configure, build, test, and install pipeline
+    properties:
+      comment: Run standard configure, build, test, and install pipeline
+  - id: run-main
+    type: run-flow
+    properties:
+      flow: main
+- id: check-dev-env
+  name: Check local dev environment
+  section: Local Development
+  description: Inspect whether CMake, CTest, Ninja, and a C++ compiler are available locally, and suggest Visual Studio paths or install commands when missing.
+  working-directory: ${FlowbookDir}
+  tasks:
+  - id: label-check-platform
+    type: comment
+    name: Check build tools for the current OS
+    properties:
+      comment: Check build tools for the current OS
+  - id: if-check-windows
+    type: if
+    properties:
+      mode: Compare
+      left: ${CurrentPlatform}
+      operator: Equals
+      right: Windows
+    children:
+    - id: label-check-windows-tools
+      type: comment
+      name: Check CMake, CTest, Ninja, and Visual Studio tools on Windows
+      properties:
+        comment: Check CMake, CTest, Ninja, and Visual Studio tools on Windows
+    - id: check-windows-tools
+      type: run-powershell
+      properties:
+        run-inline-powershell-script: true
+        inline-powershell-script: |
+          $missing = @()
+          foreach ($tool in @('cmake', 'ctest', 'ninja', 'cl')) {
+            $cmd = Get-Command $tool -ErrorAction SilentlyContinue
+            if ($cmd) {
+              Write-Host "[OK]      $tool -> $($cmd.Source)"
+            } else {
+              Write-Host "[MISSING] $tool (not on PATH)"
+              $missing += $tool
+            }
+          }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (Test-Path $vswhere) {
+            $vsPath = (& $vswhere -latest -products * -property installationPath | Select-Object -First 1)
+            if ($vsPath) {
+              Write-Host ""
+              Write-Host "Visual Studio detected: $vsPath"
+              $vsCmake = Join-Path $vsPath "Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+              $vsNinja = Join-Path $vsPath "Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe"
+              if (Test-Path $vsCmake) { Write-Host "  Bundled CMake: $vsCmake" }
+              if (Test-Path $vsNinja) { Write-Host "  Bundled Ninja: $vsNinja" }
+            }
+          }
+          if ($missing.Count -gt 0) {
+            Write-Host ""
+            Write-Host "Tips:"
+            Write-Host " - Run 'Local build (default CMake generator)' if you have Visual Studio + CMake (no Ninja or vcvars64 needed)."
+            Write-Host " - Run 'Install local dev tools' to install CMake/Ninja via winget."
+            Write-Host " - Set tools.cmake / tools.ctest in Shunter Machine Settings if CMake is installed outside PATH."
+            Write-Host " - For the Ninja CI flow on Windows, launch Shunter from a Visual Studio Developer PowerShell."
+          }
+  - id: else-check-linux
+    type: else
+    children:
+    - id: label-check-linux-tools
+      type: comment
+      name: Check CMake, CTest, Ninja, and C++ compilers on Linux
+      properties:
+        comment: Check CMake, CTest, Ninja, and C++ compilers on Linux
+    - id: check-linux-tools
+      type: run-command
+      properties:
+        command: |
+          for tool in cmake ctest ninja g++ clang++; do
+            if command -v "$tool" >/dev/null 2>&1; then
+              printf '[OK]      %s -> %s\n' "$tool" "$(command -v "$tool")"
+            else
+              printf '[MISSING] %s\n' "$tool"
+            fi
+          done
+          echo ""
+          echo "Tip: Run 'Install local dev tools' on Debian/Ubuntu, or 'Local build (default CMake generator)' if make is installed."
+- id: install-dev-tools
+  name: Install local dev tools
+  section: Local Development
+  description: Install CMake and Ninja locally (via winget on Windows or apt-get on Debian/Ubuntu).
+  working-directory: ${FlowbookDir}
+  tasks:
+  - id: label-install-platform
+    type: comment
+    name: Install missing build tools for the current OS
+    properties:
+      comment: Install missing build tools for the current OS
+  - id: if-install-windows
+    type: if
+    properties:
+      mode: Compare
+      left: ${CurrentPlatform}
+      operator: Equals
+      right: Windows
+    children:
+    - id: label-install-windows-tools
+      type: comment
+      name: Install CMake and Ninja via winget
+      properties:
+        comment: Install CMake and Ninja via winget
+    - id: install-windows-tools
+      type: run-powershell
+      properties:
+        run-inline-powershell-script: true
+        inline-powershell-script: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            throw "winget was not found. Install CMake and Ninja manually or from the Visual Studio Installer."
+          }
+          if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
+            winget install --id Kitware.CMake --exact --accept-package-agreements --accept-source-agreements
+          } else {
+            Write-Host "CMake is already on PATH."
+          }
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+            winget install --id Ninja-build.Ninja --exact --accept-package-agreements --accept-source-agreements
+          } else {
+            Write-Host "Ninja is already on PATH."
+          }
+          Write-Host "Restart Shunter after installing new tools so it picks up the updated PATH."
+  - id: else-install-linux
+    type: else
+    children:
+    - id: label-install-linux-tools
+      type: comment
+      name: Install CMake, Ninja, and g++ via apt-get
+      properties:
+        comment: Install CMake, Ninja, and g++ via apt-get
+    - id: install-linux-tools
+      type: run-command
+      properties:
+        command: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++
 - id: configure
   name: Configure CMake
-  description: Prepare report output directory and configure fmt with optional sanitizers.
+  description: Prepare report output directory, resolve generator and sanitizer flags, and configure fmt.
   working-directory: ${FlowbookDir}
   tasks:
   - id: label-create-junit-dir
@@ -87,16 +275,54 @@ flows:
     type: create-directory
     properties:
       directory: ${FlowbookDir}/.shunter/junit
-  - id: spacer-before-configure-branch
+  - id: spacer-before-generator-flag
     type: comment
     properties:
       comment: ''
-  - id: label-configure-branch
+  - id: label-generator-flag
     type: comment
-    name: Configure CMake with or without sanitizers
+    name: Resolve optional CMake generator argument
     properties:
-      comment: Configure CMake with or without sanitizers
-      description: Enables AddressSanitizer and UndefinedBehaviorSanitizer when Sanitizers is true.
+      comment: Resolve optional CMake generator argument
+  - id: if-generator
+    type: if
+    properties:
+      mode: Compare
+      left: ${Generator}
+      operator: NotEmpty
+    children:
+    - id: label-set-generator-args
+      type: comment
+      name: Pass explicit -G generator flag
+      properties:
+        comment: Pass explicit -G generator flag
+    - id: set-generator-args
+      type: set-variable
+      properties:
+        variable-name: GeneratorArgs
+        variable-value: -G "${Generator}"
+  - id: else-no-generator
+    type: else
+    children:
+    - id: label-clear-generator-args
+      type: comment
+      name: Let CMake pick its default generator
+      properties:
+        comment: Let CMake pick its default generator
+    - id: clear-generator-args
+      type: set-variable
+      properties:
+        variable-name: GeneratorArgs
+        variable-value: ''
+  - id: spacer-before-sanitizer-flag
+    type: comment
+    properties:
+      comment: ''
+  - id: label-sanitizer-flag
+    type: comment
+    name: Resolve optional ASan and UBSan flags
+    properties:
+      comment: Resolve optional ASan and UBSan flags
   - id: if-sanitizers
     type: if
     properties:
@@ -104,27 +330,42 @@ flows:
       left: ${Sanitizers}
       operator: IsTrue
     children:
-    - id: label-configure-sanitizers
+    - id: label-set-sanitizer-args
       type: comment
-      name: Configure CMake with ASan and UBSan
+      name: Enable AddressSanitizer and UndefinedBehaviorSanitizer
       properties:
-        comment: Configure CMake with ASan and UBSan
-    - id: configure-sanitizers
-      type: run-command
+        comment: Enable AddressSanitizer and UndefinedBehaviorSanitizer
+    - id: set-sanitizer-args
+      type: set-variable
       properties:
-        command: ${CMake} -G "${Generator}" -S . -B "${BuildDir}" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} -DBUILD_SHARED_LIBS=${BuildShared} -DFMT_PEDANTIC=ON -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
-  - id: else-standard
+        variable-name: SanitizerArgs
+        variable-value: -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+  - id: else-no-sanitizers
     type: else
     children:
-    - id: label-configure-standard
+    - id: label-clear-sanitizer-args
       type: comment
-      name: Configure standard CMake build
+      name: Use standard compiler flags without sanitizers
       properties:
-        comment: Configure standard CMake build
-    - id: configure-standard
-      type: run-command
+        comment: Use standard compiler flags without sanitizers
+    - id: clear-sanitizer-args
+      type: set-variable
       properties:
-        command: ${CMake} -G "${Generator}" -S . -B "${BuildDir}" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} -DBUILD_SHARED_LIBS=${BuildShared} -DFMT_PEDANTIC=ON
+        variable-name: SanitizerArgs
+        variable-value: ''
+  - id: spacer-before-cmake-configure
+    type: comment
+    properties:
+      comment: ''
+  - id: label-cmake-configure
+    type: comment
+    name: Configure fmt with CMake
+    properties:
+      comment: Configure fmt with CMake
+  - id: cmake-configure
+    type: run-command
+    properties:
+      command: ${CMake} ${GeneratorArgs} -S . -B "${BuildDir}" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} -DBUILD_SHARED_LIBS=${BuildShared} -DFMT_PEDANTIC=ON ${SanitizerArgs}
 - id: build
   name: Build library and tests
   description: Compile fmt and all GoogleTest targets in parallel.
@@ -149,7 +390,7 @@ flows:
     name: Run CTest and export JUnit results
     properties:
       comment: Run CTest and export JUnit results
-      description: Adds --output-junit so Shunter's HTML report populates the Test Results tab. Sets TZ=Europe/Kyiv to match upstream Linux CI.
+      description: Adds --output-junit so Shunter's HTML report populates the Test Results tab. Sets TZ=Europe/Kyiv and GTEST_DEATH_TEST_USE_FORK=1 to match upstream Linux CI.
   - id: run-ctest
     type: run-command
     properties:
@@ -185,35 +426,10 @@ flows:
     name: Configure find_package consumer test
     properties:
       comment: Configure find_package consumer test
-      description: Passes matching sanitizer flags when linking against an ASan/UBSan-instrumented static library.
-  - id: if-consumer-sanitizers
-    type: if
+  - id: consumer-configure
+    type: run-command
     properties:
-      mode: Compare
-      left: ${Sanitizers}
-      operator: IsTrue
-    children:
-    - id: label-consumer-configure-sanitizers
-      type: comment
-      name: Configure consumer test with ASan and UBSan
-      properties:
-        comment: Configure consumer test with ASan and UBSan
-    - id: consumer-configure-sanitizers
-      type: run-command
-      properties:
-        command: ${CMake} -G "${Generator}" -S test/find-package-test -B "${BuildDir}-consumer" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} "-DCMAKE_PREFIX_PATH=${FlowbookDir}/${InstallDir}" -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
-  - id: else-consumer-standard
-    type: else
-    children:
-    - id: label-consumer-configure-standard
-      type: comment
-      name: Configure standard consumer test
-      properties:
-        comment: Configure standard consumer test
-    - id: consumer-configure
-      type: run-command
-      properties:
-        command: ${CMake} -G "${Generator}" -S test/find-package-test -B "${BuildDir}-consumer" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} "-DCMAKE_PREFIX_PATH=${FlowbookDir}/${InstallDir}"
+      command: ${CMake} ${GeneratorArgs} -S test/find-package-test -B "${BuildDir}-consumer" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} "-DCMAKE_PREFIX_PATH=${FlowbookDir}/${InstallDir}" ${SanitizerArgs}
   - id: spacer-before-consumer-build
     type: comment
     properties:
