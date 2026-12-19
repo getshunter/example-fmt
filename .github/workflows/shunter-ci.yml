@@ -8,6 +8,8 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  checks: write
 
 jobs:
   build:
@@ -18,24 +20,28 @@ jobs:
       matrix:
         include:
           - label: Linux GCC C++23 Release (Shared)
+            slug: linux-gcc-cpp23-release-shared
             os: ubuntu-24.04
             build_type: Release
             cxx_standard: '23'
             build_shared: 'ON'
             sanitizers: 'false'
           - label: Linux GCC C++20 Debug (ASan + UBSan)
+            slug: linux-gcc-cpp20-debug-asan-ubsan
             os: ubuntu-24.04
             build_type: Debug
             cxx_standard: '20'
             build_shared: 'OFF'
             sanitizers: 'true'
           - label: Windows MSVC C++20 Release (Static)
+            slug: windows-msvc-cpp20-release-static
             os: windows-2022
             build_type: Release
             cxx_standard: '20'
             build_shared: 'OFF'
             sanitizers: 'false'
           - label: Windows MSVC C++20 Debug (Shared)
+            slug: windows-msvc-cpp20-debug-shared
             os: windows-2022
             build_type: Debug
             cxx_standard: '20'
@@ -72,6 +78,7 @@ jobs:
           version: '0.9.0.1461'
           file: fmt.flowbook
           flow: main
+          artifact-name: fmt-${{ matrix.slug }}.html
           variables: |
             BuildType=${{ matrix.build_type }}
             CxxStandard=${{ matrix.cxx_standard }}
