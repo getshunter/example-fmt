@@ -184,10 +184,35 @@ flows:
     name: Configure find_package consumer test
     properties:
       comment: Configure find_package consumer test
-  - id: consumer-configure
-    type: run-command
+      description: Passes matching sanitizer flags when linking against an ASan/UBSan-instrumented static library.
+  - id: if-consumer-sanitizers
+    type: if
     properties:
-      command: ${CMake} -G "${Generator}" -S test/find-package-test -B "${BuildDir}-consumer" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} "-DCMAKE_PREFIX_PATH=${FlowbookDir}/${InstallDir}"
+      mode: Compare
+      left: ${Sanitizers}
+      operator: IsTrue
+    children:
+    - id: label-consumer-configure-sanitizers
+      type: comment
+      name: Configure consumer test with ASan and UBSan
+      properties:
+        comment: Configure consumer test with ASan and UBSan
+    - id: consumer-configure-sanitizers
+      type: run-command
+      properties:
+        command: ${CMake} -G "${Generator}" -S test/find-package-test -B "${BuildDir}-consumer" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} "-DCMAKE_PREFIX_PATH=${FlowbookDir}/${InstallDir}" -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+  - id: else-consumer-standard
+    type: else
+    children:
+    - id: label-consumer-configure-standard
+      type: comment
+      name: Configure standard consumer test
+      properties:
+        comment: Configure standard consumer test
+    - id: consumer-configure
+      type: run-command
+      properties:
+        command: ${CMake} -G "${Generator}" -S test/find-package-test -B "${BuildDir}-consumer" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} "-DCMAKE_PREFIX_PATH=${FlowbookDir}/${InstallDir}"
   - id: spacer-before-consumer-build
     type: comment
     properties:
