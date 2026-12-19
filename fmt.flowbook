@@ -11,14 +11,19 @@ variables:
     value: 'false'
   - name: Generator
     value: Ninja
+    mutable: true
   - name: GeneratorArgs
     value: ''
+    mutable: true
   - name: SanitizerArgs
     value: ''
+    mutable: true
   - name: BuildDir
     value: build
+    mutable: true
   - name: InstallDir
     value: install
+    mutable: true
   - name: CMake
     value: $settings{tools.cmake:-cmake}
   - name: CTest
