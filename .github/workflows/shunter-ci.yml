@@ -76,7 +76,7 @@ jobs:
         id: shunter
         uses: getshunter/shunter-action@v1
         with:
-          version: '0.9.0.1466'
+          version: '0.9.0.1483'
           file: fmt.flowbook
           flow: main
           artifact-name: fmt-${{ matrix.slug }}.html

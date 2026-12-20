@@ -249,7 +249,7 @@ flows:
     - id: install-windows-tools
       type: run-powershell
       properties:
-        run-inline-powershell-script: true
+        source: Inline
         inline-powershell-script: |
           $ErrorActionPreference = 'Stop'
           if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
