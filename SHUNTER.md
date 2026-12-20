@@ -9,7 +9,7 @@ This repository is a showcase fork of [`fmtlib/fmt`](https://github.com/fmtlib/f
   - One cross-platform Flowbook: [`fmt.flowbook`](fmt.flowbook)
     - **`main`** (CI entry point): Strictly uses `Ninja` (`configure` → `build` → `test` → `install` + `find_package` consumer check, with optional ASan/UBSan and CTest JUnit XML reporting).
     - **`dev-build`** (*Local Development*): Runs the exact same pipeline using CMake's auto-detected default generator (Visual Studio on Windows without needing Ninja or `vcvars64`, or Makefiles on Linux) into separate `build-local/` / `install-local/` folders.
-    - **`check-dev-env`** & **`install-dev-tools`** (*Local Development*): Inspect local build tools (including Visual Studio's bundled CMake/Ninja) or install CMake and Ninja via `winget` / `apt-get`.
+    - **`check-dev-env`** & **`install-dev-tools`** (*Local Development*): Inspect local build tools (including Visual Studio's bundled CMake/Ninja) or install Ninja via `winget` / `apt-get`.
   - One thin GitHub Actions wrapper: [`.github/workflows/shunter-ci.yml`](.github/workflows/shunter-ci.yml) running 4 matrix variants across `ubuntu-24.04` and `windows-2022`.
 
 ## Debug this CI build locally in Shunter

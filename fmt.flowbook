@@ -185,7 +185,7 @@ flows:
             Write-Host ""
             Write-Host "Tips:"
             Write-Host " - Run 'Local build (default CMake generator)' if you have Visual Studio + CMake (no Ninja or vcvars64 needed)."
-            Write-Host " - Run 'Install local dev tools' to install CMake/Ninja via winget."
+            Write-Host " - Run 'Install local dev tools' to install Ninja via winget."
             Write-Host " - Set tools.cmake / tools.ctest in Shunter Machine Settings if CMake is installed outside PATH."
             Write-Host " - For the Ninja CI flow on Windows, launch Shunter from a Visual Studio Developer PowerShell."
           }
@@ -213,14 +213,14 @@ flows:
 - id: install-dev-tools
   name: Install local dev tools
   section: Local Development
-  description: Install CMake and Ninja locally (via winget on Windows or apt-get on Debian/Ubuntu).
+  description: Install Ninja locally (via winget on Windows or apt-get on Debian/Ubuntu).
   working-directory: ${FlowbookDir}
   tasks:
   - id: label-install-platform
     type: comment
-    name: Install missing build tools for the current OS
+    name: Install Ninja for the current OS
     properties:
-      comment: Install missing build tools for the current OS
+      comment: Install Ninja for the current OS
   - id: if-install-windows
     type: if
     properties:
@@ -231,9 +231,9 @@ flows:
     children:
     - id: label-install-windows-tools
       type: comment
-      name: Install CMake and Ninja via winget
+      name: Install Ninja via winget
       properties:
-        comment: Install CMake and Ninja via winget
+        comment: Install Ninja via winget
     - id: install-windows-tools
       type: run-powershell
       properties:
@@ -241,31 +241,26 @@ flows:
         inline-powershell-script: |
           $ErrorActionPreference = 'Stop'
           if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-            throw "winget was not found. Install CMake and Ninja manually or from the Visual Studio Installer."
-          }
-          if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
-            winget install --id Kitware.CMake --exact --accept-package-agreements --accept-source-agreements
-          } else {
-            Write-Host "CMake is already on PATH."
+            throw "winget was not found. Install Ninja manually or from the Visual Studio Installer."
           }
           if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
             winget install --id Ninja-build.Ninja --exact --accept-package-agreements --accept-source-agreements
           } else {
             Write-Host "Ninja is already on PATH."
           }
-          Write-Host "Restart Shunter after installing new tools so it picks up the updated PATH."
+          Write-Host "Restart Shunter after installing Ninja so it picks up the updated PATH."
   - id: else-install-linux
     type: else
     children:
     - id: label-install-linux-tools
       type: comment
-      name: Install CMake, Ninja, and g++ via apt-get
+      name: Install Ninja via apt-get
       properties:
-        comment: Install CMake, Ninja, and g++ via apt-get
+        comment: Install Ninja via apt-get
     - id: install-linux-tools
       type: run-command
       properties:
-        command: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++
+        command: sudo apt-get update && sudo apt-get install -y ninja-build
 - id: configure
   name: Configure CMake
   description: Prepare report output directory, resolve generator and sanitizer flags, and configure fmt.
