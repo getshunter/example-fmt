@@ -24,9 +24,6 @@ variables:
   - name: InstallDir
     value: install
     mutable: true
-  - name: VsDevCmd
-    value: ''
-    mutable: true
   - name: CmdPrefix
     value: ''
     mutable: true
@@ -142,18 +139,18 @@ flows:
 - id: local-windows-ninja
   name: Local Windows Ninja build
   section: Local Development
-  description: Locate Visual Studio via vswhere.exe, configure VsDevCmd.bat (x64) and MSVC compiler args, then call the standard main CI Flow.
+  description: Locate Visual Studio via vswhere.exe, pick a compatible MSVC toolset (preferring v143 / 14.4x), and call the standard main CI Flow.
   working-directory: ${FlowbookDir}
   tasks:
   - id: label-find-vsdevcmd
     type: comment
-    name: Locate Visual Studio VsDevCmd.bat via vswhere
+    name: Resolve Visual Studio VsDevCmd.bat and compatible MSVC toolset
     properties:
-      comment: Locate Visual Studio VsDevCmd.bat via vswhere
+      comment: Resolve Visual Studio VsDevCmd.bat and compatible MSVC toolset
   - id: find-vsdevcmd
     type: run-powershell
     properties:
-      captured-output-variable: VsDevCmd
+      captured-output-variable: CmdPrefix
       run-inline-powershell-script: true
       inline-powershell-script: |
         $ErrorActionPreference = 'Stop'
@@ -169,21 +166,22 @@ flows:
         if (-not (Test-Path $bat)) {
           throw "VsDevCmd.bat not found at $bat"
         }
-        [Console]::Write($bat)
+        $msvcRoot = Join-Path $vsPath "VC\Tools\MSVC"
+        $v143 = Get-ChildItem $msvcRoot -Directory -ErrorAction SilentlyContinue |
+          Where-Object { $_.Name -like '14.4*' } |
+          Sort-Object Name |
+          Select-Object -Last 1
+        $verArg = if ($v143) { " -vcvars_ver=$($v143.Name)" } else { "" }
+        [Console]::Write("call `"$bat`" -arch=amd64 -host_arch=amd64$verArg -no_logo && ")
   - id: spacer-before-set-vs-env
     type: comment
     properties:
       comment: ''
   - id: label-set-vs-env
     type: comment
-    name: Configure VsDevCmd command prefix and MSVC compiler flags
+    name: Select MSVC compiler for Ninja
     properties:
-      comment: Configure VsDevCmd command prefix and MSVC compiler flags
-  - id: set-cmd-prefix
-    type: set-variable
-    properties:
-      variable-name: CmdPrefix
-      variable-value: 'call "${VsDevCmd}" -arch=amd64 -host_arch=amd64 -no_logo && '
+      comment: Select MSVC compiler for Ninja
   - id: set-compiler-args
     type: set-variable
     properties:
