@@ -24,6 +24,15 @@ variables:
   - name: InstallDir
     value: install
     mutable: true
+  - name: VsDevCmd
+    value: ''
+    mutable: true
+  - name: CmdPrefix
+    value: ''
+    mutable: true
+  - name: CompilerArgs
+    value: ''
+    mutable: true
   - name: CMake
     value: $settings{tools.cmake:-cmake}
   - name: CTest
@@ -127,6 +136,69 @@ flows:
     properties:
       comment: Run standard configure, build, test, and install pipeline
   - id: run-main
+    type: run-flow
+    properties:
+      flow: main
+- id: local-windows-ninja
+  name: Local Windows Ninja build
+  section: Local Development
+  description: Locate Visual Studio via vswhere.exe, configure VsDevCmd.bat (x64) and MSVC compiler args, then call the standard main CI Flow.
+  working-directory: ${FlowbookDir}
+  tasks:
+  - id: label-find-vsdevcmd
+    type: comment
+    name: Locate Visual Studio VsDevCmd.bat via vswhere
+    properties:
+      comment: Locate Visual Studio VsDevCmd.bat via vswhere
+  - id: find-vsdevcmd
+    type: run-powershell
+    properties:
+      captured-output-variable: VsDevCmd
+      run-inline-powershell-script: true
+      inline-powershell-script: |
+        $ErrorActionPreference = 'Stop'
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        if (-not (Test-Path $vswhere)) {
+          throw "Visual Studio Installer (vswhere.exe) not found."
+        }
+        $vsPath = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
+        if (-not $vsPath) {
+          throw "No Visual Studio installation with C++ x64 build tools was found."
+        }
+        $bat = Join-Path $vsPath "Common7\Tools\VsDevCmd.bat"
+        if (-not (Test-Path $bat)) {
+          throw "VsDevCmd.bat not found at $bat"
+        }
+        [Console]::Write($bat)
+  - id: spacer-before-set-vs-env
+    type: comment
+    properties:
+      comment: ''
+  - id: label-set-vs-env
+    type: comment
+    name: Configure VsDevCmd command prefix and MSVC compiler flags
+    properties:
+      comment: Configure VsDevCmd command prefix and MSVC compiler flags
+  - id: set-cmd-prefix
+    type: set-variable
+    properties:
+      variable-name: CmdPrefix
+      variable-value: 'call "${VsDevCmd}" -arch=amd64 -host_arch=amd64 -no_logo && '
+  - id: set-compiler-args
+    type: set-variable
+    properties:
+      variable-name: CompilerArgs
+      variable-value: -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+  - id: spacer-before-run-main-ninja
+    type: comment
+    properties:
+      comment: ''
+  - id: label-run-main-ninja
+    type: comment
+    name: Run standard CI build, test, and install Flow
+    properties:
+      comment: Run standard CI build, test, and install Flow
+  - id: run-main-ninja
     type: run-flow
     properties:
       flow: main
@@ -365,7 +437,7 @@ flows:
   - id: cmake-configure
     type: run-command
     properties:
-      command: ${CMake} ${GeneratorArgs} -S . -B "${BuildDir}" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} -DBUILD_SHARED_LIBS=${BuildShared} -DFMT_PEDANTIC=ON ${SanitizerArgs}
+      command: ${CmdPrefix}${CMake} ${GeneratorArgs} -S . -B "${BuildDir}" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} -DBUILD_SHARED_LIBS=${BuildShared} -DFMT_PEDANTIC=ON ${CompilerArgs} ${SanitizerArgs}
 - id: build
   name: Build library and tests
   description: Compile fmt and all GoogleTest targets in parallel.
@@ -379,7 +451,7 @@ flows:
   - id: compile
     type: run-command
     properties:
-      command: ${CMake} --build "${BuildDir}" --config ${BuildType} --parallel
+      command: ${CmdPrefix}${CMake} --build "${BuildDir}" --config ${BuildType} --parallel
 - id: test
   name: Run CTest suite
   description: Run CTest in a non-UTC timezone (matching upstream chrono-test coverage) and attach JUnit XML results.
@@ -394,7 +466,7 @@ flows:
   - id: run-ctest
     type: run-command
     properties:
-      command: ${CTest} --test-dir "${BuildDir}" -C ${BuildType} --output-on-failure --parallel --output-junit "${FlowbookDir}/.shunter/junit/ctest.xml"
+      command: ${CmdPrefix}${CTest} --test-dir "${BuildDir}" -C ${BuildType} --output-on-failure --parallel --output-junit "${FlowbookDir}/.shunter/junit/ctest.xml"
       environment:
         TZ: Europe/Kyiv
         CTEST_OUTPUT_ON_FAILURE: '1'
@@ -416,7 +488,7 @@ flows:
   - id: cmake-install
     type: run-command
     properties:
-      command: ${CMake} --install "${BuildDir}" --config ${BuildType} --prefix "${InstallDir}"
+      command: ${CmdPrefix}${CMake} --install "${BuildDir}" --config ${BuildType} --prefix "${InstallDir}"
   - id: spacer-before-consumer-configure
     type: comment
     properties:
@@ -429,7 +501,7 @@ flows:
   - id: consumer-configure
     type: run-command
     properties:
-      command: ${CMake} ${GeneratorArgs} -S test/find-package-test -B "${BuildDir}-consumer" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} "-DCMAKE_PREFIX_PATH=${FlowbookDir}/${InstallDir}" ${SanitizerArgs}
+      command: ${CmdPrefix}${CMake} ${GeneratorArgs} -S test/find-package-test -B "${BuildDir}-consumer" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} "-DCMAKE_PREFIX_PATH=${FlowbookDir}/${InstallDir}" ${CompilerArgs} ${SanitizerArgs}
   - id: spacer-before-consumer-build
     type: comment
     properties:
@@ -442,4 +514,4 @@ flows:
   - id: consumer-build
     type: run-command
     properties:
-      command: ${CMake} --build "${BuildDir}-consumer" --config ${BuildType} --parallel
+      command: ${CmdPrefix}${CMake} --build "${BuildDir}-consumer" --config ${BuildType} --parallel
