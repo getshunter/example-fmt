@@ -11,7 +11,6 @@ variables:
     value: 'false'
   - name: Generator
     value: Ninja
-    mutable: true
   - name: GeneratorArgs
     value: ''
     mutable: true
@@ -22,9 +21,6 @@ variables:
     value: build
   - name: InstallDir
     value: install
-  - name: VsDevCmdLine
-    value: ''
-    mutable: true
   - name: CompilerArgs
     value: ''
   - name: CMake
@@ -107,44 +103,9 @@ flows:
 - id: local-windows-ninja
   name: Local Windows Ninja build
   section: Local Development
-  description: Locate Visual Studio via vswhere.exe, load its MSVC build environment once, and call the standard main CI Flow.
+  description: Load the Visual Studio MSVC build environment once and call the standard main CI Flow.
   working-directory: ${FlowbookDir}
   tasks:
-  - id: label-find-vsdevcmd
-    type: comment
-    name: Resolve Visual Studio VsDevCmd.bat and compatible MSVC toolset
-    properties:
-      comment: Resolve Visual Studio VsDevCmd.bat and compatible MSVC toolset
-  - id: find-vsdevcmd
-    type: run-powershell
-    properties:
-      captured-output-variable: VsDevCmdLine
-      run-inline-powershell-script: true
-      inline-powershell-script: |
-        $ErrorActionPreference = 'Stop'
-        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-        if (-not (Test-Path $vswhere)) {
-          throw "Visual Studio Installer (vswhere.exe) not found."
-        }
-        $vsPath = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
-        if (-not $vsPath) {
-          throw "No Visual Studio installation with C++ x64 build tools was found."
-        }
-        $bat = Join-Path $vsPath "Common7\Tools\VsDevCmd.bat"
-        if (-not (Test-Path $bat)) {
-          throw "VsDevCmd.bat not found at $bat"
-        }
-        $msvcRoot = Join-Path $vsPath "VC\Tools\MSVC"
-        $v143 = Get-ChildItem $msvcRoot -Directory -ErrorAction SilentlyContinue |
-          Where-Object { $_.Name -like '14.4*' } |
-          Sort-Object Name |
-          Select-Object -Last 1
-        $verArg = if ($v143) { " -vcvars_ver=$($v143.Name)" } else { "" }
-        [Console]::Write("call `"$bat`" -arch=amd64 -host_arch=amd64$verArg -no_logo")
-  - id: spacer-before-load-vs-env
-    type: comment
-    properties:
-      comment: ''
   - id: label-load-vs-env
     type: comment
     name: Load Visual Studio MSVC environment for this build
@@ -153,8 +114,9 @@ flows:
   - id: load-vs-env
     type: load-environment
     properties:
-      source: Command
-      command: ${VsDevCmdLine}
+      source: VisualStudio
+      arch: amd64
+      toolset: 14.4*
   - id: spacer-before-run-main-ninja
     type: comment
     properties:
@@ -173,14 +135,59 @@ flows:
 - id: check-dev-env
   name: Check local dev environment
   section: Local Development
-  description: Inspect whether CMake, CTest, Ninja, and a C++ compiler are available locally, and suggest Visual Studio paths or install commands when missing.
+  description: Verify that CMake, CTest, Ninja, and a C++ compiler are available locally.
   working-directory: ${FlowbookDir}
   tasks:
-  - id: label-check-platform
+  - id: label-find-cmake
     type: comment
-    name: Check build tools for the current OS
+    name: Locate CMake and check its version
     properties:
-      comment: Check build tools for the current OS
+      comment: Locate CMake and check its version
+  - id: find-cmake
+    type: find-tool
+    properties:
+      tool: ${CMake}
+      version-arguments: --version
+      on-failure: ContinueAndFail
+  - id: spacer-before-find-ctest
+    type: comment
+    properties:
+      comment: ''
+  - id: label-find-ctest
+    type: comment
+    name: Locate CTest and check its version
+    properties:
+      comment: Locate CTest and check its version
+  - id: find-ctest
+    type: find-tool
+    properties:
+      tool: ${CTest}
+      version-arguments: --version
+      on-failure: ContinueAndFail
+  - id: spacer-before-find-ninja
+    type: comment
+    properties:
+      comment: ''
+  - id: label-find-ninja
+    type: comment
+    name: Locate Ninja and check its version
+    properties:
+      comment: Locate Ninja and check its version
+  - id: find-ninja
+    type: find-tool
+    properties:
+      tool: ninja
+      version-arguments: --version
+      on-failure: ContinueAndFail
+  - id: spacer-before-check-compiler
+    type: comment
+    properties:
+      comment: ''
+  - id: label-check-compiler
+    type: comment
+    name: Verify platform C++ toolchain
+    properties:
+      comment: Verify platform C++ toolchain
   - id: if-check-windows
     type: if
     properties:
@@ -189,67 +196,32 @@ flows:
       operator: Equals
       right: Windows
     children:
-    - id: label-check-windows-tools
+    - id: label-check-vs
       type: comment
-      name: Check CMake, CTest, Ninja, and Visual Studio tools on Windows
+      name: Verify Visual Studio C++ toolchain via load-environment
       properties:
-        comment: Check CMake, CTest, Ninja, and Visual Studio tools on Windows
-    - id: check-windows-tools
-      type: run-powershell
+        comment: Verify Visual Studio C++ toolchain via load-environment
+    - id: check-vs
+      type: load-environment
       properties:
-        run-inline-powershell-script: true
-        inline-powershell-script: |
-          $missing = @()
-          foreach ($tool in @('cmake', 'ctest', 'ninja', 'cl')) {
-            $cmd = Get-Command $tool -ErrorAction SilentlyContinue
-            if ($cmd) {
-              Write-Host "[OK]      $tool -> $($cmd.Source)"
-            } else {
-              Write-Host "[MISSING] $tool (not on PATH)"
-              $missing += $tool
-            }
-          }
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          if (Test-Path $vswhere) {
-            $vsPath = (& $vswhere -latest -products * -property installationPath | Select-Object -First 1)
-            if ($vsPath) {
-              Write-Host ""
-              Write-Host "Visual Studio detected: $vsPath"
-              $vsCmake = Join-Path $vsPath "Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
-              $vsNinja = Join-Path $vsPath "Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe"
-              if (Test-Path $vsCmake) { Write-Host "  Bundled CMake: $vsCmake" }
-              if (Test-Path $vsNinja) { Write-Host "  Bundled Ninja: $vsNinja" }
-            }
-          }
-          if ($missing.Count -gt 0) {
-            Write-Host ""
-            Write-Host "Tips:"
-            Write-Host " - Run 'Local build (default CMake generator)' if you have Visual Studio + CMake (no Ninja or vcvars64 needed)."
-            Write-Host " - Run 'Install local dev tools' to install Ninja via winget."
-            Write-Host " - Set tools.cmake / tools.ctest in Shunter Machine Settings if CMake is installed outside PATH."
-            Write-Host " - For the Ninja CI flow on Windows, launch Shunter from a Visual Studio Developer PowerShell."
-          }
+        source: VisualStudio
+        arch: amd64
+        toolset: 14.4*
+        on-failure: ContinueAndFail
   - id: else-check-linux
     type: else
     children:
-    - id: label-check-linux-tools
+    - id: label-find-cxx
       type: comment
-      name: Check CMake, CTest, Ninja, and C++ compilers on Linux
+      name: Locate C++ compiler on PATH
       properties:
-        comment: Check CMake, CTest, Ninja, and C++ compilers on Linux
-    - id: check-linux-tools
-      type: run-command
+        comment: Locate C++ compiler on PATH
+    - id: find-cxx
+      type: find-tool
       properties:
-        command: |
-          for tool in cmake ctest ninja g++ clang++; do
-            if command -v "$tool" >/dev/null 2>&1; then
-              printf '[OK]      %s -> %s\n' "$tool" "$(command -v "$tool")"
-            else
-              printf '[MISSING] %s\n' "$tool"
-            fi
-          done
-          echo ""
-          echo "Tip: Run 'Install local dev tools' on Debian/Ubuntu, or 'Local build (default CMake generator)' if make is installed."
+        tool: c++
+        version-arguments: --version
+        on-failure: ContinueAndFail
 - id: install-dev-tools
   name: Install local dev tools
   section: Local Development
