@@ -135,9 +135,52 @@ flows:
 - id: check-dev-env
   name: Check local dev environment
   section: Local Development
-  description: Verify that CMake, CTest, Ninja, and a C++ compiler are available locally.
+  description: Verify that the platform C++ toolchain, CMake, CTest, and Ninja are available locally.
   working-directory: ${FlowbookDir}
   tasks:
+  - id: label-check-compiler
+    type: comment
+    name: Verify platform C++ toolchain
+    properties:
+      comment: Verify platform C++ toolchain
+  - id: if-check-windows
+    type: if
+    properties:
+      mode: Compare
+      left: ${CurrentPlatform}
+      operator: Equals
+      right: Windows
+    children:
+    - id: label-check-vs
+      type: comment
+      name: Verify Visual Studio C++ toolchain via load-environment
+      properties:
+        comment: Verify Visual Studio C++ toolchain via load-environment
+    - id: check-vs
+      type: load-environment
+      properties:
+        source: VisualStudio
+        arch: amd64
+        toolset: 14.4*
+        on-failure: ContinueAndFail
+  - id: else-check-linux
+    type: else
+    children:
+    - id: label-find-cxx
+      type: comment
+      name: Locate C++ compiler on PATH
+      properties:
+        comment: Locate C++ compiler on PATH
+    - id: find-cxx
+      type: find-tool
+      properties:
+        tool: c++
+        version-arguments: --version
+        on-failure: ContinueAndFail
+  - id: spacer-before-find-cmake
+    type: comment
+    properties:
+      comment: ''
   - id: label-find-cmake
     type: comment
     name: Locate CMake and check its version
@@ -179,49 +222,6 @@ flows:
       tool: ninja
       version-arguments: --version
       on-failure: ContinueAndFail
-  - id: spacer-before-check-compiler
-    type: comment
-    properties:
-      comment: ''
-  - id: label-check-compiler
-    type: comment
-    name: Verify platform C++ toolchain
-    properties:
-      comment: Verify platform C++ toolchain
-  - id: if-check-windows
-    type: if
-    properties:
-      mode: Compare
-      left: ${CurrentPlatform}
-      operator: Equals
-      right: Windows
-    children:
-    - id: label-check-vs
-      type: comment
-      name: Verify Visual Studio C++ toolchain via load-environment
-      properties:
-        comment: Verify Visual Studio C++ toolchain via load-environment
-    - id: check-vs
-      type: load-environment
-      properties:
-        source: VisualStudio
-        arch: amd64
-        toolset: 14.4*
-        on-failure: ContinueAndFail
-  - id: else-check-linux
-    type: else
-    children:
-    - id: label-find-cxx
-      type: comment
-      name: Locate C++ compiler on PATH
-      properties:
-        comment: Locate C++ compiler on PATH
-    - id: find-cxx
-      type: find-tool
-      properties:
-        tool: c++
-        version-arguments: --version
-        on-failure: ContinueAndFail
 - id: install-dev-tools
   name: Install local dev tools
   section: Local Development
