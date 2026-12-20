@@ -20,16 +20,13 @@ variables:
     mutable: true
   - name: BuildDir
     value: build
-    mutable: true
   - name: InstallDir
     value: install
-    mutable: true
-  - name: CmdPrefix
+  - name: VsDevCmdLine
     value: ''
     mutable: true
   - name: CompilerArgs
     value: ''
-    mutable: true
   - name: CMake
     value: $settings{tools.cmake:-cmake}
   - name: CTest
@@ -94,52 +91,23 @@ flows:
   description: Build, test, and verify fmt locally using CMake's default available generator (Visual Studio on Windows without vcvars64/Ninja, or Makefiles on Linux).
   working-directory: ${FlowbookDir}
   tasks:
-  - id: label-use-default-generator
-    type: comment
-    name: Use CMake's auto-detected default generator
-    properties:
-      comment: Use CMake's auto-detected default generator
-  - id: set-default-generator
-    type: set-variable
-    properties:
-      variable-name: Generator
-      variable-value: ''
-  - id: spacer-before-local-dirs
-    type: comment
-    properties:
-      comment: ''
-  - id: label-local-dirs
-    type: comment
-    name: Use separate local build and install folders
-    properties:
-      comment: Use separate local build and install folders
-  - id: set-local-build-dir
-    type: set-variable
-    properties:
-      variable-name: BuildDir
-      variable-value: build-local
-  - id: set-local-install-dir
-    type: set-variable
-    properties:
-      variable-name: InstallDir
-      variable-value: install-local
-  - id: spacer-before-run-main
-    type: comment
-    properties:
-      comment: ''
   - id: label-run-main
     type: comment
-    name: Run standard configure, build, test, and install pipeline
+    name: Run standard CI pipeline with default generator and local output folders
     properties:
-      comment: Run standard configure, build, test, and install pipeline
+      comment: Run standard CI pipeline with default generator and local output folders
   - id: run-main
     type: run-flow
     properties:
       flow: main
+      variables:
+        Generator: ''
+        BuildDir: build-local
+        InstallDir: install-local
 - id: local-windows-ninja
   name: Local Windows Ninja build
   section: Local Development
-  description: Locate Visual Studio via vswhere.exe, pick a compatible MSVC toolset (preferring v143 / 14.4x), and call the standard main CI Flow.
+  description: Locate Visual Studio via vswhere.exe, load its MSVC build environment once, and call the standard main CI Flow.
   working-directory: ${FlowbookDir}
   tasks:
   - id: label-find-vsdevcmd
@@ -150,7 +118,7 @@ flows:
   - id: find-vsdevcmd
     type: run-powershell
     properties:
-      captured-output-variable: CmdPrefix
+      captured-output-variable: VsDevCmdLine
       run-inline-powershell-script: true
       inline-powershell-script: |
         $ErrorActionPreference = 'Stop'
@@ -172,21 +140,21 @@ flows:
           Sort-Object Name |
           Select-Object -Last 1
         $verArg = if ($v143) { " -vcvars_ver=$($v143.Name)" } else { "" }
-        [Console]::Write("call `"$bat`" -arch=amd64 -host_arch=amd64$verArg -no_logo && ")
-  - id: spacer-before-set-vs-env
+        [Console]::Write("call `"$bat`" -arch=amd64 -host_arch=amd64$verArg -no_logo")
+  - id: spacer-before-load-vs-env
     type: comment
     properties:
       comment: ''
-  - id: label-set-vs-env
+  - id: label-load-vs-env
     type: comment
-    name: Select MSVC compiler for Ninja
+    name: Load Visual Studio MSVC environment for this build
     properties:
-      comment: Select MSVC compiler for Ninja
-  - id: set-compiler-args
-    type: set-variable
+      comment: Load Visual Studio MSVC environment for this build
+  - id: load-vs-env
+    type: load-environment
     properties:
-      variable-name: CompilerArgs
-      variable-value: -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+      source: Command
+      command: ${VsDevCmdLine}
   - id: spacer-before-run-main-ninja
     type: comment
     properties:
@@ -200,6 +168,8 @@ flows:
     type: run-flow
     properties:
       flow: main
+      variables:
+        CompilerArgs: -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
 - id: check-dev-env
   name: Check local dev environment
   section: Local Development
@@ -435,7 +405,7 @@ flows:
   - id: cmake-configure
     type: run-command
     properties:
-      command: ${CmdPrefix}${CMake} ${GeneratorArgs} -S . -B "${BuildDir}" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} -DBUILD_SHARED_LIBS=${BuildShared} -DFMT_PEDANTIC=ON ${CompilerArgs} ${SanitizerArgs}
+      command: ${CMake} ${GeneratorArgs} -S . -B "${BuildDir}" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} -DBUILD_SHARED_LIBS=${BuildShared} -DFMT_PEDANTIC=ON ${CompilerArgs} ${SanitizerArgs}
 - id: build
   name: Build library and tests
   description: Compile fmt and all GoogleTest targets in parallel.
@@ -449,7 +419,7 @@ flows:
   - id: compile
     type: run-command
     properties:
-      command: ${CmdPrefix}${CMake} --build "${BuildDir}" --config ${BuildType} --parallel
+      command: ${CMake} --build "${BuildDir}" --config ${BuildType} --parallel
 - id: test
   name: Run CTest suite
   description: Run CTest in a non-UTC timezone (matching upstream chrono-test coverage) and attach JUnit XML results.
@@ -464,7 +434,7 @@ flows:
   - id: run-ctest
     type: run-command
     properties:
-      command: ${CmdPrefix}${CTest} --test-dir "${BuildDir}" -C ${BuildType} --output-on-failure --parallel --output-junit "${FlowbookDir}/.shunter/junit/ctest.xml"
+      command: ${CTest} --test-dir "${BuildDir}" -C ${BuildType} --output-on-failure --parallel --output-junit "${FlowbookDir}/.shunter/junit/ctest.xml"
       environment:
         TZ: Europe/Kyiv
         CTEST_OUTPUT_ON_FAILURE: '1'
@@ -486,7 +456,7 @@ flows:
   - id: cmake-install
     type: run-command
     properties:
-      command: ${CmdPrefix}${CMake} --install "${BuildDir}" --config ${BuildType} --prefix "${InstallDir}"
+      command: ${CMake} --install "${BuildDir}" --config ${BuildType} --prefix "${InstallDir}"
   - id: spacer-before-consumer-configure
     type: comment
     properties:
@@ -499,7 +469,7 @@ flows:
   - id: consumer-configure
     type: run-command
     properties:
-      command: ${CmdPrefix}${CMake} ${GeneratorArgs} -S test/find-package-test -B "${BuildDir}-consumer" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} "-DCMAKE_PREFIX_PATH=${FlowbookDir}/${InstallDir}" ${CompilerArgs} ${SanitizerArgs}
+      command: ${CMake} ${GeneratorArgs} -S test/find-package-test -B "${BuildDir}-consumer" -DCMAKE_BUILD_TYPE=${BuildType} -DCMAKE_CXX_STANDARD=${CxxStandard} "-DCMAKE_PREFIX_PATH=${FlowbookDir}/${InstallDir}" ${CompilerArgs} ${SanitizerArgs}
   - id: spacer-before-consumer-build
     type: comment
     properties:
@@ -512,4 +482,4 @@ flows:
   - id: consumer-build
     type: run-command
     properties:
-      command: ${CmdPrefix}${CMake} --build "${BuildDir}-consumer" --config ${BuildType} --parallel
+      command: ${CMake} --build "${BuildDir}-consumer" --config ${BuildType} --parallel
